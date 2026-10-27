@@ -1493,6 +1493,7 @@ set(CPACK_SOURCE_IGNORE_FILES
 /bind.sh;\
 /testcommon.py;\
 /examples/examples_install/;\
+/externals/tile_ir/;\
 /include/c_api/nvshmem_version.h$;\
 /include/non_abi/c/nvshmem_build_options.h$;\
 /include/non_abi/c/nvshmemi_build_metadata.h$;\
