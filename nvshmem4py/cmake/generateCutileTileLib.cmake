@@ -22,11 +22,12 @@ function(generateCutileTileLib)
             message(FATAL_ERROR "Set ${_tool} to a CUDA 13.5 executable.")
         endif()
     endforeach()
-    # The provider implements this C ABI, which ships with tileiras.
+    # The provider implements this C ABI.  CUDA 13.5 does not ship it, so a copy
+    # is vendored in externals/tile_ir; one that ships with tileiras wins.
     get_filename_component(_tileiras_dir "${NVSHMEM4PY_CUTILE_TILEIRAS}" DIRECTORY)
     find_path(NVSHMEM4PY_CUTILE_LINKAGE_PROVIDER_INCLUDE_DIR
         NAMES tile_ir/linkage_provider/LinkageProviderAPI.h
-        HINTS "${CUDA_HOME}/include" "${_tileiras_dir}/../include"
+        HINTS "${CUDA_HOME}/include" "${_tileiras_dir}/../include" "${CMAKE_SOURCE_DIR}/externals/tile_ir/include"
         DOC "Directory containing tile_ir/linkage_provider/LinkageProviderAPI.h")
     if(NOT NVSHMEM4PY_CUTILE_LINKAGE_PROVIDER_INCLUDE_DIR)
         message(FATAL_ERROR
