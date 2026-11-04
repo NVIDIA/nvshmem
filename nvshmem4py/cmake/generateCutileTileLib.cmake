@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 include("${CMAKE_CURRENT_LIST_DIR}/ensureNumbast.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/configureCutile.cmake")
 
 # Build the NVSHMEM cuTile TileLib, which cuTile kernels call through
 # cuda.tile_preview.foreign_call.  The generator reads the device headers and
@@ -11,28 +12,12 @@ include("${CMAKE_CURRENT_LIST_DIR}/ensureNumbast.cmake")
 # time the provider links them against NVSHMEM's device LTOIR library.  The
 # TileLib is a device library too, installed and shipped beside that one.
 function(generateCutileTileLib)
-    if(CUDAToolkit_VERSION VERSION_LESS "13.0")
-        message(FATAL_ERROR "The cuTile TileLib requires CUDA 13 or newer.")
+    nvshmem_find_cutile_toolchain(_cutile_toolchain_found)
+    if(NOT _cutile_toolchain_found)
+        return()
     endif()
     if(NOT TARGET libnvshmem_device_ltoir)
         message(FATAL_ERROR "The cuTile TileLib requires NVSHMEM_BUILD_LTOIR_LIBRARY=ON.")
-    endif()
-    foreach(_tool IN ITEMS NVSHMEM4PY_CUTILE_TILEIRAS NVSHMEM4PY_CUTILE_TRANSLATOR)
-        if(NOT EXISTS "${${_tool}}")
-            message(FATAL_ERROR "Set ${_tool} to a CUDA 13.5 executable.")
-        endif()
-    endforeach()
-    # The provider implements this C ABI.  CUDA 13.5 does not ship it, so a copy
-    # is vendored in externals/tile_ir; one that ships with tileiras wins.
-    get_filename_component(_tileiras_dir "${NVSHMEM4PY_CUTILE_TILEIRAS}" DIRECTORY)
-    find_path(NVSHMEM4PY_CUTILE_LINKAGE_PROVIDER_INCLUDE_DIR
-        NAMES tile_ir/linkage_provider/LinkageProviderAPI.h
-        HINTS "${CUDA_HOME}/include" "${_tileiras_dir}/../include" "${CMAKE_SOURCE_DIR}/externals/tile_ir/include"
-        DOC "Directory containing tile_ir/linkage_provider/LinkageProviderAPI.h")
-    if(NOT NVSHMEM4PY_CUTILE_LINKAGE_PROVIDER_INCLUDE_DIR)
-        message(FATAL_ERROR
-            "Set NVSHMEM4PY_CUTILE_LINKAGE_PROVIDER_INCLUDE_DIR to the directory containing "
-            "tile_ir/linkage_provider/LinkageProviderAPI.h.")
     endif()
 
     set(VENV_PYTHON_EXECUTABLE "${CMAKE_BINARY_DIR}/externals/venv/bin/python3")

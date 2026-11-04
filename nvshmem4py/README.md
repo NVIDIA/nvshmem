@@ -43,6 +43,16 @@ cmake --build build --target build_nvshmem4py_wheel_cu12_3.12
 The wheel is written to `build/dist/` and can be installed as described in the
 [NVSHMEM4Py installation guide][install-guide].
 
+Package builds with Python device bindings and CUDA 13.5 or newer also build the
+cuTile TileLib. Older toolkits leave it disabled, and
+`-DNVSHMEM4PY_BUILD_CUTILE_BINDINGS=OFF` opts out. The TileLib needs a CUDA 13.5
+TileIR toolchain: set `NVSHMEM4PY_CUTILE_TOOLCHAIN_DIR`, as a CMake or environment
+variable, to its directory. The linkage-provider header comes from
+`externals/tile_ir/include` in the NVSHMEM source tree; to use another copy, set
+`NVSHMEM4PY_CUTILE_LINKAGE_PROVIDER_INCLUDE_DIR` to the directory that contains
+`tile_ir/linkage_provider/LinkageProviderAPI.h`. If the toolchain or the header is
+missing, configuration warns and the build leaves the TileLib out.
+
 ## Examples
 
 The [examples](examples/) cover host, device, on-stream, and framework-interoperability workflows.
