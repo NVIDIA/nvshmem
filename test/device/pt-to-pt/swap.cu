@@ -9,8 +9,6 @@
 
 #include "ring_alltoall.h"
 
-#define THREADS 512
-
 __device__ void rma_inline_wrapper(int *src, int *dest, int pe) {
     int value = nvshmem_int_atomic_swap(dest, *src, pe);
 }
@@ -45,8 +43,8 @@ __device__ void rma_inline_wrapper(unsigned long long int *src, unsigned long lo
         init_test_case_kernel(&test_all_##TYPENAME##_cubin,                                    \
                               NVSHMEMI_TEST_STRINGIFY(alltoall_ulonglong));                    \
     }                                                                                          \
-    CU_CHECK(cuLaunchKernel(test_all_##TYPENAME##_cubin, 1, 1, 1, THREADS, 1, 1, 0, cstrm,     \
-                            args_all_##TYPENAME, NULL));
+    CU_CHECK(cuLaunchKernel(test_all_##TYPENAME##_cubin, 1, 1, 1, _threads_per_block, 1, 1, 0, \
+                            cstrm, args_all_##TYPENAME, NULL));
 
 #define TEST_NVSHMEM_RING_CUBIN(TYPENAME)                                                          \
     void *args_ring_##TYPENAME[] = {(void *)&src_, (void *)&dest_, (void *)&len, (void *)&nextpe}; \
@@ -65,8 +63,8 @@ __device__ void rma_inline_wrapper(unsigned long long int *src, unsigned long lo
         init_test_case_kernel(&test_ring_##TYPENAME##_cubin,                                       \
                               NVSHMEMI_TEST_STRINGIFY(ring_ulonglong));                            \
     }                                                                                              \
-    CU_CHECK(cuLaunchKernel(test_ring_##TYPENAME##_cubin, 1, 1, 1, THREADS, 1, 1, 0, cstrm,        \
-                            args_ring_##TYPENAME, NULL));
+    CU_CHECK(cuLaunchKernel(test_ring_##TYPENAME##_cubin, 1, 1, 1, _threads_per_block, 1, 1, 0,    \
+                            cstrm, args_ring_##TYPENAME, NULL));
 
 #if defined __cplusplus
 extern "C" {
@@ -76,7 +74,7 @@ extern "C" {
     __global__ void alltoall_##TYPENAME(TYPE *src, TYPE *dest, size_t len, int mype, int npes) { \
         int tid = threadIdx.x;                                                                   \
         for (int i = 0; i < npes; i++) {                                                         \
-            for (int j = tid; j < len; j += THREADS) {                                           \
+            for (int j = tid; j < len; j += blockDim.x) {                                        \
                 rma_inline_wrapper(src + i * len + j, dest + mype * len + j, i);                 \
             }                                                                                    \
             __syncthreads();                                                                     \
@@ -85,7 +83,7 @@ extern "C" {
     }                                                                                            \
     __global__ void ring_##TYPENAME(TYPE *src, TYPE *dest, size_t len, int nextpe) {             \
         int tid = threadIdx.x;                                                                   \
-        for (int j = tid; j < len; j += THREADS) {                                               \
+        for (int j = tid; j < len; j += blockDim.x) {                                            \
             rma_inline_wrapper(src + j, dest + j, nextpe);                                       \
         }                                                                                        \
         __syncthreads();                                                                         \
@@ -106,7 +104,7 @@ __global__ void alltoall(T *src, T *dest, size_t len, int mype, int npes) {
     int tid = threadIdx.x;
 
     for (int i = 0; i < npes; i++) {
-        for (int j = tid; j < len; j += THREADS) {
+        for (int j = tid; j < len; j += blockDim.x) {
             rma_inline_wrapper(src + i * len + j, dest + mype * len + j, i);
         }
         __syncthreads();
@@ -121,7 +119,7 @@ template <typename T>
 __global__ void ring(T *src, T *dest, int len, int nextpe) {
     int tid = threadIdx.x;
 
-    for (int j = tid; j < len; j += THREADS) {
+    for (int j = tid; j < len; j += blockDim.x) {
         rma_inline_wrapper(src + j, dest + j, nextpe);
     }
     __syncthreads();
@@ -138,7 +136,7 @@ void launch_alltoall(void *src, void *dest, size_t len, int mype, int npes, cuda
     if (use_cubin) {
         TEST_NVSHMEM_ALL_CUBIN(T);
     } else {
-        alltoall<T><<<1, THREADS, 0, cstrm>>>(src_, dest_, len, mype, npes);
+        alltoall<T><<<1, _threads_per_block, 0, cstrm>>>(src_, dest_, len, mype, npes);
     }
 }
 
@@ -149,7 +147,7 @@ void launch_ring(void *src, void *dest, size_t len, int nextpe, int prevpe, cuda
     if (use_cubin) {
         TEST_NVSHMEM_RING_CUBIN(T);
     } else {
-        ring<T><<<1, THREADS, 0, cstrm>>>(src_, dest_, len, nextpe);
+        ring<T><<<1, _threads_per_block, 0, cstrm>>>(src_, dest_, len, nextpe);
     }
 }
 
@@ -157,6 +155,8 @@ int main(int c, char *v[]) {
     int status = 0;
     int max_msg_size = 8 * 1024;
     int iters = 50;
+
+    read_args(c, v);
 
     status = setup(1, 1, max_msg_size, iters);
     if (status) {

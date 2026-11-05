@@ -5,6 +5,8 @@
 
 #include <unordered_map>
 #include <tuple>
+#include <cerrno>
+#include <cstdlib>
 #include "utils.h"
 #include "utils_internal.h"
 #include <getopt.h>
@@ -20,6 +22,7 @@ size_t _min_iters = 10;
 size_t _max_iters = 20;
 size_t _step_factor = 2;
 size_t _repeat = 1;
+unsigned int _threads_per_block = 512;
 bool use_egm = false;
 bool use_mmap = false;
 size_t _mem_handle_type = MEM_TYPE_AUTO;
@@ -331,9 +334,10 @@ static void print_read_args_summary() {
     printf("[PE 0] Runtime options after parsing command line arguments\n");
     printf(
         "min_size: %zu, max_size: %zu, step_factor: %zu, min_iters: %zu, max_iters: %zu, repeat: "
-        "%zu, threadgroup_scope: %s, mmap: %d, use_egm: %d, only_p2p: %d, mem_handle_type: %zu, "
+        "%zu, threads_per_block: %u, threadgroup_scope: %s, mmap: %d, use_egm: %d, only_p2p: %d, "
+        "mem_handle_type: %zu, "
         "dynamic_smem_size: %zu\n",
-        _min_size, _max_size, _step_factor, _min_iters, _max_iters, _repeat,
+        _min_size, _max_size, _step_factor, _min_iters, _max_iters, _repeat, _threads_per_block,
         threadgroup_scope.name.c_str(), use_mmap, use_egm, _only_p2p, _mem_handle_type,
         _dynamic_smem_size);
     printf(
@@ -369,6 +373,7 @@ void init_wrapper(int *c, char ***v) {
 
 void read_args(int argc, char **argv) {
     int c;
+    const unsigned int default_threads = _threads_per_block;
     static struct option long_options[] = {{"egm", no_argument, 0, 0},
                                            {"mmap", no_argument, 0, 0},
                                            {"only_p2p", no_argument, 0, 0},
@@ -382,10 +387,11 @@ void read_args(int argc, char **argv) {
                                            {"scope", required_argument, 0, 's'},
                                            {"mem_handle_type", required_argument, 0, 'm'},
                                            {"dynamic_smem_mode", required_argument, 0, 'd'},
+                                           {"threads", required_argument, 0, 't'},
                                            {0, 0, 0, 0}};
     /* getopt_long stores the option index here. */
     int option_index = 0;
-    while ((c = getopt_long(argc, argv, "h:b:e:f:i:j:r:s:m:d:", long_options, &option_index)) !=
+    while ((c = getopt_long(argc, argv, "hb:e:f:i:j:r:s:m:d:t:", long_options, &option_index)) !=
            -1) {
         switch (c) {
             case 'h':
@@ -404,6 +410,7 @@ void read_args(int argc, char **argv) {
                     "-d, --dynamic_smem_mode <0:Disable, 1:Recommended, 2:Minimum, 3:Barriers "
                     "only> (for TMA, handles) \n"
                     "--egm: use EGM memory buffers \n");
+                printf("-t, --threads <1..1024> (default: %u)\n", default_threads);
                 exit(0);
             case 0:
                 if (strcmp(long_options[option_index].name, "egm") == 0) {
@@ -432,6 +439,17 @@ void read_args(int argc, char **argv) {
             case 'r':
                 atol_scaled(optarg, &_repeat);
                 break;
+            case 't': {
+                char *end = nullptr;
+                errno = 0;
+                const long threads = std::strtol(optarg, &end, 10);
+                if (errno != 0 || end == optarg || *end != '\0' || threads < 1 || threads > 1024) {
+                    fprintf(stderr, "Invalid thread count '%s'; expected 1..1024\n", optarg);
+                    exit(EXIT_FAILURE);
+                }
+                _threads_per_block = static_cast<unsigned int>(threads);
+                break;
+            }
             case 's':
                 if (!strcmp(optarg, "thread")) {
                     threadgroup_scope.type = NVSHMEM_THREAD;
@@ -478,7 +496,7 @@ void read_args(int argc, char **argv) {
                 } else {
                     fprintf(stderr, "Unknown option character `\\x%x'.\n", optopt);
                 }
-                return;
+                exit(EXIT_FAILURE);
             default:
                 abort();
         }
