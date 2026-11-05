@@ -303,6 +303,7 @@ extern size_t _min_iters;
 extern size_t _max_iters;
 extern size_t _step_factor;
 extern size_t _repeat;
+extern unsigned int _threads_per_block;
 extern bool use_egm;
 extern bool use_mmap;
 extern size_t _mem_handle_type;
