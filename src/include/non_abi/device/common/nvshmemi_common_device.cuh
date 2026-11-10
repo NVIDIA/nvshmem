@@ -1462,6 +1462,7 @@ template <threadgroup_t SCOPE>
 __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_fence(int pe = NVSHMEMX_PE_ALL,
                                                              nvshmemx_qp_handle_t *qp_handle = NULL,
                                                              int num_qps = NVSHMEMX_QP_ALL) {
+    int myIdx = nvshmemi_thread_id_in_threadgroup<SCOPE>();
     nvshmemi::complete_device_rma<SCOPE>(false);
     /* Drain prior TMA-initiated puts.  Like nvshmemi_quiet, this must not be
      * gated on job_connectivity — in a mixed topology (some peers via NVLink
@@ -1483,9 +1484,16 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_fence(int pe = NVSHMEMX_P
 #endif
     if (!nvshmemi_use_ldst_path()) {
         nvshmemi_transfer_fence<SCOPE>(pe, qp_handle, num_qps);
+    } else {
+        /* Publish every participant's accesses and completed async operations when no
+         * transport fence provides the group synchronization. */
+        nvshmemi_threadgroup_sync<SCOPE>();
     }
-    __threadfence_system(); /* Use __threadfence_system instead of __threadfence
-                               for data visibility in case of intra-node GPU transfers */
+    if (!myIdx) {
+        __threadfence_system(); /* Use __threadfence_system instead of __threadfence
+                                   for data visibility in case of intra-node GPU transfers */
+    }
+    nvshmemi_threadgroup_sync<SCOPE>();
 }
 
 template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_THREAD>(
