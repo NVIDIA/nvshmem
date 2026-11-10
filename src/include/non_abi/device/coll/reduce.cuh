@@ -1079,7 +1079,7 @@ __device__ NVSHMEMI_STATIC NVSHMEMI_DEVICE_ALWAYS_INLINE void gpu_rdxn_recexch_t
         size_t offset = (step1_sendto - rank - 1) * nreduce;
         nvshmemi_put_nbi<TYPE, SCOPE>(pWrk + offset, source, nreduce, step1_sendto);
         if (!myIdx) {
-            nvshmemi_fence<nvshmemi_threadgroup_thread>();
+            nvshmemi_fence<nvshmemi_threadgroup_thread, NetworkFenceToggle::Yes>();
             nvshmemi_signal_for_barrier<long>(get_pe_sync_addr(pSync, rank), sync_counter[0],
                                               step1_sendto);
         }
@@ -1118,7 +1118,7 @@ __device__ NVSHMEMI_STATIC NVSHMEMI_DEVICE_ALWAYS_INLINE void gpu_rdxn_recexch_t
                     step2_nbrs[phase][i]);
             }
             if (!myIdx) {
-                nvshmemi_fence<nvshmemi_threadgroup_thread>();
+                nvshmemi_fence<nvshmemi_threadgroup_thread, NetworkFenceToggle::Yes>();
             }
             nvshmemi_threadgroup_sync<SCOPE>();
             for (int i = myIdx; i < k - 1; i += groupSize) {
@@ -1149,7 +1149,7 @@ __device__ NVSHMEMI_STATIC NVSHMEMI_DEVICE_ALWAYS_INLINE void gpu_rdxn_recexch_t
                 dst, dst, nreduce, step1_recvfrom[i]);
         }
         if (!myIdx) {
-            nvshmemi_fence<nvshmemi_threadgroup_thread>();
+            nvshmemi_fence<nvshmemi_threadgroup_thread, NetworkFenceToggle::Yes>();
         }
         nvshmemi_threadgroup_sync<SCOPE>();
         for (int i = myIdx; i < step1_nrecvs; i += groupSize) {

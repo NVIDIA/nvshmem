@@ -738,7 +738,7 @@ NVSHMEMI_DEVICE_PREFIX NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmem_quiet() {
 }
 
 NVSHMEMI_DEVICE_PREFIX NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmem_fence() {
-    nvshmemi_fence<NVSHMEMI_THREADGROUP_THREAD>();
+    nvshmemi_fence<NVSHMEMI_THREADGROUP_THREAD, NetworkFenceToggle::Yes>();
 }
 
 #define NVSHMEMI_TYPE_ATOMIC_FETCH_ADD(Prefix, Name, Type)                                         \

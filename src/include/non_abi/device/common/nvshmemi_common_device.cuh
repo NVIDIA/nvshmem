@@ -97,6 +97,8 @@ enum nvshmemi_local_space_t {
     NVSHMEMI_LOCAL_SPACE_GLOBAL,
 };
 
+enum class NetworkFenceToggle { No, Yes };
+
 /* A macro so UNKNOWN callers compile exactly as with a bare __isShared. */
 #define NVSHMEMI_LOCAL_IS_SHARED(LOCAL_SPACE, ptr)          \
     ((LOCAL_SPACE) == NVSHMEMI_LOCAL_SPACE_SHARED   ? true  \
@@ -1458,7 +1460,7 @@ template __device__ void nvshmemi_flush<NVSHMEMI_THREADGROUP_BLOCK>(int pe,
                                                                     nvshmemx_qp_handle_t *qp_handle,
                                                                     int num_qps);
 
-template <threadgroup_t SCOPE>
+template <threadgroup_t SCOPE, NetworkFenceToggle NETWORK_FENCE>
 __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_fence(int pe = NVSHMEMX_PE_ALL,
                                                              nvshmemx_qp_handle_t *qp_handle = NULL,
                                                              int num_qps = NVSHMEMX_QP_ALL) {
@@ -1482,8 +1484,12 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_fence(int pe = NVSHMEMX_P
         fence_proxy_fabric2fabric_alias();
     }
 #endif
-    if (!nvshmemi_use_ldst_path()) {
-        nvshmemi_transfer_fence<SCOPE>(pe, qp_handle, num_qps);
+    if constexpr (NETWORK_FENCE == NetworkFenceToggle::Yes) {
+        if (!nvshmemi_use_ldst_path()) {
+            nvshmemi_transfer_fence<SCOPE>(pe, qp_handle, num_qps);
+        } else {
+            nvshmemi_threadgroup_sync<SCOPE>();
+        }
     } else {
         /* Publish every participant's accesses and completed async operations when no
          * transport fence provides the group synchronization. */
@@ -1496,14 +1502,18 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_fence(int pe = NVSHMEMX_P
     nvshmemi_threadgroup_sync<SCOPE>();
 }
 
-template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_THREAD>(
+template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_THREAD, NetworkFenceToggle::Yes>(
     int pe, nvshmemx_qp_handle_t *qp_handle, int num_qps);
-template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_WARP>(int pe,
-                                                                   nvshmemx_qp_handle_t *qp_handle,
-                                                                   int num_qps);
-template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_BLOCK>(int pe,
-                                                                    nvshmemx_qp_handle_t *qp_handle,
-                                                                    int num_qps);
+template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_WARP, NetworkFenceToggle::Yes>(
+    int pe, nvshmemx_qp_handle_t *qp_handle, int num_qps);
+template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_BLOCK, NetworkFenceToggle::Yes>(
+    int pe, nvshmemx_qp_handle_t *qp_handle, int num_qps);
+template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_THREAD, NetworkFenceToggle::No>(
+    int pe, nvshmemx_qp_handle_t *qp_handle, int num_qps);
+template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_WARP, NetworkFenceToggle::No>(
+    int pe, nvshmemx_qp_handle_t *qp_handle, int num_qps);
+template __device__ void nvshmemi_fence<NVSHMEMI_THREADGROUP_BLOCK, NetworkFenceToggle::No>(
+    int pe, nvshmemx_qp_handle_t *qp_handle, int num_qps);
 
 template <typename T>
 __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE T

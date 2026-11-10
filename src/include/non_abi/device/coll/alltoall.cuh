@@ -95,9 +95,9 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_alltoall_allpush_threadgr
     }
 
     nvshmemi_threadgroup_sync<SCOPE>();
-    /* Complete asynchronous CFT/TMA puts and order direct P2P stores before publishing the
-     * completion signals. The fence helper handles disabled or unused transports internally. */
-    nvshmemi_fence<SCOPE>();
+    /* Complete asynchronous CFT/TMA puts and order direct P2P stores before publishing their
+     * separate completion signals. Network puts already carry ordered completion signals. */
+    nvshmemi_fence<SCOPE, NetworkFenceToggle::No>();
     if (myIdx == 0) {
         atomicAdd((unsigned long long *)pwrk, 1ULL);
     }
