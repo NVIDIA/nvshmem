@@ -113,7 +113,7 @@ struct route_backend<automatic_route> {
 
     template <threadgroup Scope>
     __device__ static NVSHMEMI_DEVICE_ALWAYS_INLINE int fence() {
-        nvshmemi_fence<kScope<Scope>>();
+        nvshmemi_fence<kScope<Scope>, NetworkFenceToggle::Yes>();
         return NVSHMEMX_SUCCESS;
     }
 

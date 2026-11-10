@@ -866,13 +866,13 @@ NVSHMEMI_DEVICE_PREFIX NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemx_quiet_block(v
 
 NVSHMEMI_DEVICE_PREFIX NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemx_fence_warp(void) {
     nvshmemi_threadgroup_sync<NVSHMEMI_THREADGROUP_WARP>();
-    nvshmemi_fence<NVSHMEMI_THREADGROUP_WARP>();
+    nvshmemi_fence<NVSHMEMI_THREADGROUP_WARP, NetworkFenceToggle::Yes>();
     nvshmemi_threadgroup_sync<NVSHMEMI_THREADGROUP_WARP>();
 }
 
 NVSHMEMI_DEVICE_PREFIX NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemx_fence_block(void) {
     nvshmemi_threadgroup_sync<NVSHMEMI_THREADGROUP_BLOCK>();
-    nvshmemi_fence<NVSHMEMI_THREADGROUP_BLOCK>();
+    nvshmemi_fence<NVSHMEMI_THREADGROUP_BLOCK, NetworkFenceToggle::Yes>();
     nvshmemi_threadgroup_sync<NVSHMEMI_THREADGROUP_BLOCK>();
 }
 
@@ -893,17 +893,17 @@ NVSHMEMI_DEVICE_PREFIX NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemx_qp_quiet_bloc
 
 NVSHMEMI_DEVICE_PREFIX NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemx_qp_fence(
     int pe, nvshmemx_qp_handle_t *qp_handle, int num_qps) {
-    nvshmemi_fence<NVSHMEMI_THREADGROUP_THREAD>(pe, qp_handle, num_qps);
+    nvshmemi_fence<NVSHMEMI_THREADGROUP_THREAD, NetworkFenceToggle::Yes>(pe, qp_handle, num_qps);
 }
 
 NVSHMEMI_DEVICE_PREFIX NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemx_qp_fence_warp(
     int pe, nvshmemx_qp_handle_t *qp_handle, int num_qps) {
-    nvshmemi_fence<NVSHMEMI_THREADGROUP_WARP>(pe, qp_handle, num_qps);
+    nvshmemi_fence<NVSHMEMI_THREADGROUP_WARP, NetworkFenceToggle::Yes>(pe, qp_handle, num_qps);
 }
 
 NVSHMEMI_DEVICE_PREFIX NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemx_qp_fence_block(
     int pe, nvshmemx_qp_handle_t *qp_handle, int num_qps) {
-    nvshmemi_fence<NVSHMEMI_THREADGROUP_BLOCK>(pe, qp_handle, num_qps);
+    nvshmemi_fence<NVSHMEMI_THREADGROUP_BLOCK, NetworkFenceToggle::Yes>(pe, qp_handle, num_qps);
 }
 
 /* end qpair specific APIs*/
