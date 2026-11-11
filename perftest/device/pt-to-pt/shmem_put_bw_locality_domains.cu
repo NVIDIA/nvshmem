@@ -801,6 +801,8 @@ int main(int argc, char *argv[]) {
 
                 CUDA_CHECK(cudaMemcpy(d_validation_status, &local_validation_failed, sizeof(int),
                                       cudaMemcpyHostToDevice));
+                /* Publish validation results before reducing across PEs. */
+                nvshmem_team_sync(NVSHMEM_TEAM_WORLD);
                 nvshmem_int_max_reduce(NVSHMEM_TEAM_WORLD, d_validation_status + 1,
                                        d_validation_status, 1);
                 int global_validation_failed = 0;

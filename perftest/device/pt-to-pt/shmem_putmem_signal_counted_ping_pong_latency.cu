@@ -116,6 +116,8 @@ static int validate_counted_case(int *data, uint64_t *flag, uint64_t *ack, int *
     }
 
     CUDA_CHECK(cudaMemcpy(&status[0], &local_errors, sizeof(local_errors), cudaMemcpyHostToDevice));
+    /* Publish validation results before reducing across PEs. */
+    nvshmem_team_sync(NVSHMEM_TEAM_WORLD);
     int rc = nvshmem_int_max_reduce(NVSHMEM_TEAM_WORLD, &status[1], &status[0], 1);
     if (rc != NVSHMEMX_SUCCESS) {
         return rc;
