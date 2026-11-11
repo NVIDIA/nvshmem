@@ -448,6 +448,8 @@ struct context {
 inline bool any_pe(context &ctx, bool local) {
     const int value = local ? 1 : 0;
     CUDA_CHECK(cudaMemcpy(ctx.state, &value, sizeof(value), cudaMemcpyHostToDevice));
+    /* Publish all inputs before a pull-based reduction can read them. */
+    nvshmem_team_sync(NVSHMEM_TEAM_WORLD);
     if (nvshmem_int_max_reduce(NVSHMEM_TEAM_WORLD, ctx.state + 1, ctx.state, 1) != 0) {
         fprintf(stderr, "PE %d: %s: status reduction failed\n", ctx.mype, ctx.benchmark);
         nvshmem_global_exit(EXIT_FAILURE);
@@ -460,6 +462,8 @@ inline bool any_pe(context &ctx, bool local) {
 /* Job-wide sum; every PE must call this in the same order. */
 inline double world_sum(context &ctx, double local) {
     CUDA_CHECK(cudaMemcpy(ctx.sum, &local, sizeof(local), cudaMemcpyHostToDevice));
+    /* Publish all inputs before a pull-based reduction can read them. */
+    nvshmem_team_sync(NVSHMEM_TEAM_WORLD);
     if (nvshmem_double_sum_reduce(NVSHMEM_TEAM_WORLD, ctx.sum + 1, ctx.sum, 1) != 0) {
         fprintf(stderr, "PE %d: %s: sum reduction failed\n", ctx.mype, ctx.benchmark);
         nvshmem_global_exit(EXIT_FAILURE);
