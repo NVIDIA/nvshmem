@@ -189,6 +189,8 @@ int broadcast_calling_kernel(nvshmem_team_t team, void *dest, const void *source
 
             cudaEventElapsedTime(&milliseconds, start, stop);
             cudaMemcpy(ms_d, &milliseconds, sizeof(float), cudaMemcpyHostToDevice);
+            /* Publish every PE's timing before the reduction reads peer inputs. */
+            nvshmem_team_sync(NVSHMEM_TEAM_WORLD);
             nvshmem_float_sum_reduce(NVSHMEM_TEAM_WORLD, ms_sum_d, ms_d, 1);
             cudaMemcpy(&milliseconds, ms_sum_d, sizeof(float), cudaMemcpyDeviceToHost);
             if (!mype) {
