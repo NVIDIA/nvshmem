@@ -1,5 +1,69 @@
 # Changelog
 
+## 3.9.0
+
+### Features
+
+- Added predefined CFT connectivity teams `NVSHMEM_TEAM_CFT_SHARED` for shared access and `NVSHMEM_TEAM_CFT_MC_SHARED` for multicast access.
+- Added thread-scoped CFT `put`, `get`, and collective operations.
+- Added CUDA 13.5 host-side CFT RMA and signaling, including stream-ordered completion.
+- Added an opt-in transport-policy API preview for device RMA, signaling, ordering, and capability queries, with Pointer/SM, Pointer/TMA, CFT/TMA, and Auto/Network routes.
+- Added an experimental staged RDMA transport for systems without GPUDirect RDMA, with configurable copy policy and host- or GPU-memory bounce buffers.
+- Added GPUNetIO GDAKI CPU Free Flow support.
+- Added support for user-buffer mappings smaller than the underlying mapping granularity.
+- Added a cuTile TileLib and NVSHMEM4Py Python API for calling NVSHMEM device operations from cuTile kernels, with automatic device-LTOIR linkage.
+- Added support for unequal PE counts per node and unequal GPU-sharing groups.
+- Added warp- and block-scoped `fence` and `quiet` APIs.
+- Added DMA-BUF registration for EFA CUDA memory in the libfabric transport.
+- Added transport-policy route benchmarks and per-pair bidirectional bandwidth reporting.
+
+### Changes
+
+- Added the `NVSHMEM_FORCE_CFT` build option to force the use of CFT for communication.
+- Updated bundled GPUNetIO to version 5.0.0.
+- Increased the minimum supported libfabric version to 1.20.
+- Removed the CUDA driver dependency from `nvshmem-info`.
+- Added per-architecture LTOIR generation for CUDA 12.
+- Improved CFT completion performance and reduced register pressure in device RMA paths.
+- Combined contiguous warp-scoped scalar puts in GPUNetIO.
+- Improved performance-test message-size validation and defaults, and moved shared-memory setup outside timed launches.
+
+### Bug Fixes
+
+- Fixed synchronization in LL8 `fcollect` so packed data is visible before communication begins.
+- Fixed TMA copy-barrier reuse across repeated transfers.
+- Fixed IBGDA queue-pair sharing-state initialization.
+- Fixed CFT deferred-put completion ordering, repeated NBI put barrier reuse, quiet coverage, and shared-memory release synchronization.
+- Fixed CFT routing for self-target atomics and signal adds that require the network path.
+- Fixed tile collective CFT fallback when multicast pointers are unavailable and validated strided row payload sizes before issuing CFT copies.
+- Fixed collective CFT dispatch on unsupported devices and avoided TMA use for overlapping collective operations.
+- Fixed UID team synchronization for non-ascending and mapped PE memberships.
+- Fixed incorrect address reads in the LL128 collective path.
+- Fixed put-with-signal ordering for multi-chunk transfers and on-stream operations in IBGDA and GPUNetIO GDAKI.
+- Fixed address-stable self-target atomic routing and completion across multiple NICs in IBGDA and GPUNetIO.
+- Fixed IBGDA CPU SQ doorbell-record addressing and a finalization double free when the same NIC is mapped multiple times.
+- Fixed preservation of explicit HCA-to-PE mapping order.
+- Fixed a UCX packed-rkey buffer overflow with multi-NIC keys and restored libfabric completion counters.
+- Fixed remote-handle reclamation, registration-failure recovery, and device key tables for sub-granularity user buffers.
+- Fixed proxy-level consistency across PEs, progress after transport finalization, and process-exit hangs after proxy transport failures.
+- Fixed initialization stream and handle-array leaks and continued teardown after device-state cleanup errors.
+- Fixed device-state copy sizes when host and device library versions differ.
+- Fixed host and plugin diagnostics ignoring the configured debug output file.
+- Fixed CUDA 12.2 fabric-handle compilation, unsupported `sm_107` Clang bitcode builds, and TMA staging constants for NVRTC.
+- Fixed `ccache` configuration in nested device-library builds.
+- Fixed library wheels missing the device LTOIR library required by cuTile.
+- Fixed packaging of bootstrap and transport plugins in library wheels, including missing IBRC, GPUNetIO, and staged RDMA transports.
+- Fixed TMA put benchmarks overwriting reserved shared memory and corrected minimum message sizes in performance tests.
+
+### NVSHMEM4Py 0.5.0
+
+- Added a generated cuTile TileLib and Python device API, with automatic device-LTOIR linkage and packaging.
+- Added cuTile examples, including ring put and Jacobi halo exchange.
+- Added support for shared-memory operands in CuTe DSL RMA wrappers.
+- Fixed CuTe CUDA object lifetime management.
+- Updated cuTile runtime-test imports for cuda-core 1.0.0 and later.
+- Enabled cuTile TileLib generation by default for CUDA 13.5 package builds with Python device bindings when the required TileIR tools and linkage-provider header are available.
+
 ## 3.8.0
 
 ### Features
