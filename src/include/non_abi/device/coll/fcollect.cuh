@@ -71,7 +71,7 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_FORCE_INLINE void nvshmemi_fcollect_nvls_ll_th
     }
 }
 
-/* This function must not ever call a block-scoped synchronization API.
+/* Calling any block-scoped synchronization API might lead to deadlocks if not considered carefully.
  * See call-site in nvshmemi_fcollect_threadgroup
  */
 template <typename T, threadgroup_t SCOPE, ll_version_t LL_VERSION, bool NODE_SAFE>
@@ -126,8 +126,14 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_FORCE_INLINE void nvshmemi_fcollect_allpush_ll
             NVSHMEMI_TEAM_ROUND_UP((nelems * _FCOLLECT_LL8_PSYNC_SCALE_FACTOR), 16 / sizeof(T));
         pack_offset = my_pe_in_team * psync_remote_write_elements;
         if (!NODE_SAFE || !teami->is_team_node) {
-            nvshmemi_packLL<T, SCOPE, 1>((T *)(pWrk + pack_offset), source, nelems, ll_flag, teami,
-                                         1, my_pe_in_team);
+            if (myIdx < groupSize / 32 * 32) {
+                nvshmemi_packLL<T, SCOPE, 1>(pWrk + pack_offset, source, nelems, ll_flag, teami, 1,
+                                             my_pe_in_team);
+            }
+            nvshmemi_threadgroup_sync<SCOPE>();
+        }
+        if (myIdx >= groupSize / 32 * 32) {
+            return;
         }
     } else {
         const size_t fcollect_ll_threshold =
@@ -489,15 +495,13 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_FORCE_INLINE void nvshmemi_fcollect_threadgrou
 
     switch (fcollect_algo) {
         case FCOLLECT_LL8:
-            if (myIdx < nthreads / 32 * 32) {
-                if (nvshmemi_device_state_d.team_pool[NVSHMEM_TEAM_NODE_INDEX]
-                        ->are_gpus_p2p_connected) {
-                    nvshmemi_fcollect_allpush_ll_threadgroup<T, SCOPE, LL8, true>(team, dest,
-                                                                                  source, nelems);
-                } else {
-                    nvshmemi_fcollect_allpush_ll_threadgroup<T, SCOPE, LL8, false>(team, dest,
-                                                                                   source, nelems);
-                }
+            if (nvshmemi_device_state_d.team_pool[NVSHMEM_TEAM_NODE_INDEX]
+                    ->are_gpus_p2p_connected) {
+                nvshmemi_fcollect_allpush_ll_threadgroup<T, SCOPE, LL8, true>(team, dest, source,
+                                                                              nelems);
+            } else {
+                nvshmemi_fcollect_allpush_ll_threadgroup<T, SCOPE, LL8, false>(team, dest, source,
+                                                                               nelems);
             }
             nvshmemi_threadgroup_sync<SCOPE>();
             break;
