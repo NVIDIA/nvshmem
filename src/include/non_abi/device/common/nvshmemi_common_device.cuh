@@ -1552,6 +1552,20 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_rma_nbi(void *rptr, void 
     nvshmemi_transfer_rma_nbi<SCOPE, CHANNEL_OP, REGION_OPERATION>(rptr, lptr, bytes, pe, qp_index);
 }
 
+template <threadgroup_t SCOPE, nvshmemi_local_space_t LOCAL_SPACE>
+__device__ NVSHMEMI_DEVICE_ALWAYS_FORCE_INLINE bool nvshmemi_try_get_nbi_tma(void *dest,
+                                                                             const void *source,
+                                                                             size_t nbytes) {
+    const auto registration = nvshmemi_tma_get_smem_registration();
+    if (!registration.is_valid()) {
+        return false;
+    }
+    if (NVSHMEMI_LOCAL_IS_SHARED(LOCAL_SPACE, dest)) {
+        return nvshmemi_memcpy_tma_global_shared<SCOPE>(registration, dest, source, nbytes) == 0;
+    }
+    return nvshmemi_memcpy_tma_global_global<SCOPE>(registration, dest, source, nbytes) == 0;
+}
+
 template <typename T, threadgroup_t SCOPE,
           nvshmemi_region_operation_t REGION_OPERATION = NVSHMEMI_REGION_OPERATION_NONE,
           nvshmemi_local_space_t LOCAL_SPACE = NVSHMEMI_LOCAL_SPACE_UNKNOWN>
@@ -1559,35 +1573,20 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_get_nbi(
     T *dest, const T *source, size_t nelems, int pe,
     nvshmemx_qp_handle_t qp_index = NVSHMEMX_QP_DEFAULT) {
     nvshmemi_threadgroup_sync<SCOPE>();
-    const char *source_actual = reinterpret_cast<const char *>(source);
     void *peer_base_addr =
         (void *)__ldg((const long long unsigned *)nvshmemi_device_state_d.peer_heap_base_p2p + pe);
+#if LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT)
+    // CFT dispatch shares a copy fallback for pointer-mapped and self-PE transfers.
+    const char *source_actual = reinterpret_cast<const char *>(source);
     if (nvshmemi_peer_reachable(peer_base_addr) &&
         !nvshmemi_cft_preempts_pointer_path<nvshmemi_le_size_rule::tx_size_multiple>(
             pe, nelems * sizeof(T), SCOPE, source, dest)) {
         source_actual = reinterpret_cast<const char *>(peer_base_addr) +
                         (reinterpret_cast<const char *>(source) -
                          reinterpret_cast<const char *>(nvshmemi_device_state_d.heap_base));
-        size_t nbytes = nelems * sizeof(T);
-        const auto registration = nvshmemi_tma_get_smem_registration();
-        if (registration.is_valid()) {
-            if (NVSHMEMI_LOCAL_IS_SHARED(LOCAL_SPACE, dest)) {
-                if (nvshmemi_memcpy_tma_global_shared<SCOPE>(
-                        registration, (void *)dest, (const void *)source_actual, nbytes) == 0) {
-                    return;
-                }
-            } else {
-                if (nvshmemi_memcpy_tma_global_global<SCOPE>(
-                        registration, (void *)dest, (const void *)source_actual, nbytes) == 0) {
-                    return;
-                }
-            }
+        if (nvshmemi_try_get_nbi_tma<SCOPE, LOCAL_SPACE>(dest, source_actual, nelems * sizeof(T))) {
+            return;
         }
-#if !(LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT))
-        /* Retain native-copy control flow when a CFT GET path cannot exist. */
-        nvshmemi_memcpy_threadgroup<SCOPE>((void *)dest, (const void *)source_actual, nbytes);
-#endif
-#if LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT)
     } else if (nvshmemi_is_le_implemented<nvshmemi_le_size_rule::tx_size_multiple>(
                    pe, nelems * sizeof(T), SCOPE, source, dest)) {
         if (pe != nvshmemi_device_state_d.mype) {
@@ -1599,30 +1598,40 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_get_nbi(
             nvshmemi_threadgroup_sync<SCOPE>();
             return;
         }
-        // Self-PE CFT gets use the same local-copy fallback as the pointer path.
-#endif
-#if defined(NVSHMEM_FORCE_CFT)
     } else if (nvshmemi_is_cft_forced()) {
         nvshmemi_cft_force_unsupported();
         return;
-#endif
     } else {
         nvshmemi_rma_nbi<SCOPE, NVSHMEMI_OP_GET, REGION_OPERATION>(
             (void *)source, (void *)dest, nelems * sizeof(T), pe, qp_index);
-#if LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT)
         nvshmemi_threadgroup_sync<SCOPE>();
         return;
-#endif
     }
-#if LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT)
     void *copy_dest = dest;
     const void *copy_source = source_actual;
     size_t copy_bytes = nelems * sizeof(T);
-    /* Opaque read/write operands prevent copy address and bounds calculations from
-     * being hoisted across CFT/remote paths, reducing live ranges and register pressure.
-     * The empty asm preserves values and emits no instructions; it is not a memory fence. */
+    /* Keep copy operands below CFT/remote dispatch to limit their live ranges. */
     asm volatile("" : "+l"(copy_dest), "+l"(copy_source), "+l"(copy_bytes));
     nvshmemi_memcpy_threadgroup<SCOPE>(copy_dest, copy_source, copy_bytes);
+#else
+    // Native dispatch keeps the copy in the P2P branch and uses one common epilogue.
+    if constexpr (nvshmemi_is_cft_forced()) {
+        nvshmemi_cft_force_unsupported();
+        return;
+    } else if (nvshmemi_peer_reachable(peer_base_addr)) {
+        const char *source_actual =
+            reinterpret_cast<const char *>(peer_base_addr) +
+            (reinterpret_cast<const char *>(source) -
+             reinterpret_cast<const char *>(nvshmemi_device_state_d.heap_base));
+        size_t nbytes = nelems * sizeof(T);
+        if (nvshmemi_try_get_nbi_tma<SCOPE, LOCAL_SPACE>(dest, source_actual, nbytes)) {
+            return;
+        }
+        nvshmemi_memcpy_threadgroup<SCOPE>((void *)dest, (const void *)source_actual, nbytes);
+    } else {
+        nvshmemi_rma_nbi<SCOPE, NVSHMEMI_OP_GET, REGION_OPERATION>(
+            (void *)source, (void *)dest, nelems * sizeof(T), pe, qp_index);
+    }
 #endif
     nvshmemi_threadgroup_sync<SCOPE>();
 }

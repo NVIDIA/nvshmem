@@ -54,7 +54,7 @@ __device__ __forceinline__ bool nvshmemi_is_le_atomic_implemented(int, const voi
     return false;
 }
 
-__device__ __forceinline__ bool nvshmemi_is_cft_forced() {
+__device__ constexpr bool nvshmemi_is_cft_forced() {
 #if defined(NVSHMEM_FORCE_CFT)
     return true;
 #else
@@ -336,7 +336,7 @@ __device__ __forceinline__ bool nvshmemi_is_le_prioritized(int pe) {
 #endif
 }
 
-__device__ __forceinline__ bool nvshmemi_is_cft_forced() {
+__device__ constexpr bool nvshmemi_is_cft_forced() {
 #if defined(NVSHMEM_FORCE_CFT)
     return true;
 #else
