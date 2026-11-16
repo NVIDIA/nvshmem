@@ -414,7 +414,10 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_broadcast_threadgroup(
             if (NVSHMEMI_BCAST_SYNC_SIZE * sizeof(long) >= (nelems * sizeof(T) * 2) &&
                 sizeof(T) >= sizeof(uint32_t) && nelems % 2 == 0 &&
                 nelems * sizeof(T) <= 16384) { /* LL algos */
-                if (nvshmemi_team_n_pes(team) > 32 &&
+                /* Pointer-connected teams can forward LL buffers cooperatively
+                 * across the requested threadgroup. The host hierarchy uses
+                 * thread-scoped inter-node puts and adds an intra-node stage. */
+                if (nvshmemi_team_n_pes(team) > 32 && !teami->are_gpus_p2p_connected &&
                     nvshmemi_device_state_d.pe_dist == NVSHMEMI_PE_DIST_BLOCK &&
                     nvshmemi_team_has_hierarchical_subteams(teami)) { /* hierarchical topo-aware */
                     bcast_algo = 2;
