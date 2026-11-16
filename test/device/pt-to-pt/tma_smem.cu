@@ -74,7 +74,29 @@ __global__ void test_get_to_gmem(int *source_data, int *recv_data, int nelems, i
     nvshmemx_give_smem(nvshmem_smem, nvshmemx_ask_smem(NVSHMEMX_SMEM_RECOMMENDED));
     __syncthreads();
 
-    nvshmemx_getmem_block(recv_data, source_data, (size_t)nelems * sizeof(int), peer);
+    /* Reuse the same barrier slots across calls and threadgroup scopes.
+     * Each copy has a separate destination so the host checks every result. */
+    const int copies_per_scope = 4;
+    const int elems_per_copy = nelems / (3 * copies_per_scope);
+    for (int copy = 0; copy < copies_per_scope; copy++) {
+        int offset = copy * elems_per_copy;
+        nvshmemx_getmem_block(recv_data + offset, source_data + offset,
+                              (size_t)elems_per_copy * sizeof(int), peer);
+
+        offset += copies_per_scope * elems_per_copy;
+        if (threadIdx.x < 32) {
+            nvshmemx_getmem_warp(recv_data + offset, source_data + offset,
+                                 (size_t)elems_per_copy * sizeof(int), peer);
+        }
+        __syncthreads();
+
+        offset += copies_per_scope * elems_per_copy;
+        if (threadIdx.x == 0) {
+            nvshmem_getmem(recv_data + offset, source_data + offset,
+                           (size_t)elems_per_copy * sizeof(int), peer);
+        }
+        __syncthreads();
+    }
 
     __syncthreads();
     nvshmemx_release_smem();
@@ -92,12 +114,16 @@ __global__ void test_get_to_smem(int *source_data, int *recv_data, int elems_per
     nvshmemx_give_smem(nvshmem_smem, nvshmemx_ask_smem(NVSHMEMX_SMEM_RECOMMENDED));
     __syncthreads();
 
-    nvshmemx_getmem_block(payload, source_data + offset, (size_t)elems_per_block * sizeof(int),
-                          peer);
-    __syncthreads();
-
-    if (tid < elems_per_block) {
-        recv_data[offset + tid] = payload[tid];
+    /* Reuse the direct-to-SMEM barrier and preserve each copy for verification. */
+    for (int copy = 0; copy < 4; copy++) {
+        int copy_offset = offset + copy * gridDim.x * elems_per_block;
+        nvshmemx_getmem_block(payload, source_data + copy_offset,
+                              (size_t)elems_per_block * sizeof(int), peer);
+        __syncthreads();
+        if (tid < elems_per_block) {
+            recv_data[copy_offset + tid] = payload[tid];
+        }
+        __syncthreads();
     }
     __syncthreads();
     nvshmemx_release_smem();
@@ -294,7 +320,8 @@ int main(int argc, char **argv) {
 
     {
         const int threads_per_block = 64;
-        const int total_elems = NUM_ELEMS;
+        /* Four 512-KiB copies per scope exercise the multi-chunk pipeline. */
+        const int total_elems = 3 * 4 * (512 * 1024 / sizeof(int));
         int *source_data = (int *)nvshmem_malloc(sizeof(int) * total_elems);
         int *recv_data = (int *)nvshmem_malloc(sizeof(int) * total_elems);
         if (!source_data || !recv_data) {
@@ -336,7 +363,7 @@ int main(int argc, char **argv) {
     {
         const int num_blocks = 4;
         const int threads_per_block = 64;
-        const int total_elems = num_blocks * threads_per_block;
+        const int total_elems = 4 * num_blocks * threads_per_block;
         int *source_data = (int *)nvshmem_malloc(sizeof(int) * total_elems);
         int *recv_data = (int *)nvshmem_malloc(sizeof(int) * total_elems);
         if (!source_data || !recv_data) {
@@ -351,7 +378,8 @@ int main(int argc, char **argv) {
         CUDA_CHECK(cudaFuncSetAttribute(test_get_to_smem,
                                         cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size));
         CUDA_CHECK(cudaMemset(recv_data, 0, sizeof(int) * total_elems));
-        init_source_data<<<num_blocks, threads_per_block>>>(source_data, total_elems, mype);
+        init_source_data<<<(total_elems + threads_per_block - 1) / threads_per_block,
+                           threads_per_block>>>(source_data, total_elems, mype);
         CUDA_CHECK(cudaGetLastError());
         CUDA_CHECK(cudaDeviceSynchronize());
 
