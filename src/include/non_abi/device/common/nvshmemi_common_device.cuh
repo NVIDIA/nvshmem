@@ -977,6 +977,7 @@ __device__ inline int nvshmemi_memcpy_tma_global_shared(
         nvshmemi_tma_mbarrier_arrive_expect_tx(mbar, (uint32_t)bytes);
         nvshmemi_tma_bulk_global_to_shared(smem_dst, gmem_src, (uint32_t)bytes, mbar);
         nvshmemi_tma_mbarrier_try_wait(mbar, 0);
+        __mbarrier_inval(reinterpret_cast<__mbarrier_t *>(mbar));
     }
 
     if constexpr (SCOPE == NVSHMEMI_THREADGROUP_BLOCK) {
@@ -1082,6 +1083,7 @@ __device__ inline int nvshmemi_memcpy_tma_global_global_single(
             nvshmemi_tma_bulk_wait_group_0();
             __threadfence_system();
         }
+        __mbarrier_inval(reinterpret_cast<__mbarrier_t *>(mbar));
     }
 
     if (SCOPE == NVSHMEMI_THREADGROUP_WARP) {
@@ -1172,10 +1174,9 @@ __device__ int nvshmemi_memcpy_tma_global_global_block(
     /* Init all 4 barriers once.  Fence so async proxy sees init before any
      * cp.async.bulk arrives. */
     if (is_load) {
-        nvshmemi_tma_mbarrier_init(nvshmemi_tma_barrier_slot(base, 0));
-        nvshmemi_tma_mbarrier_init(nvshmemi_tma_barrier_slot(base, 1));
-        nvshmemi_tma_mbarrier_init(nvshmemi_tma_barrier_slot(base, 2));
-        nvshmemi_tma_mbarrier_init(nvshmemi_tma_barrier_slot(base, 3));
+        for (int slot = 0; slot < 4; slot++) {
+            nvshmemi_tma_mbarrier_init(nvshmemi_tma_barrier_slot(base, slot));
+        }
         nvshmemi_tma_fence_proxy_async_shared_cta();
     }
     __syncthreads();
@@ -1247,6 +1248,15 @@ __device__ int nvshmemi_memcpy_tma_global_global_block(
         if (is_store) {
             nvshmemi_tma_bulk_wait_group_0();
             __threadfence_system();
+        }
+    }
+    __syncthreads();
+    /* Retire both ready/done pairs before a later call reinitializes them.
+     * All producer and consumer accesses have finished at the CTA barrier. */
+    if (is_load) {
+        for (int slot = 0; slot < 4; slot++) {
+            __mbarrier_inval(
+                reinterpret_cast<__mbarrier_t *>(nvshmemi_tma_barrier_slot(base, slot)));
         }
     }
     __syncthreads();
