@@ -1583,6 +1583,10 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_get_nbi(
                 }
             }
         }
+#if !(LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT))
+        /* Retain native-copy control flow when a CFT GET path cannot exist. */
+        nvshmemi_memcpy_threadgroup<SCOPE>((void *)dest, (const void *)source_actual, nbytes);
+#endif
 #if LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT)
     } else if (nvshmemi_is_le_implemented<nvshmemi_le_size_rule::tx_size_multiple>(
                    pe, nelems * sizeof(T), SCOPE, source, dest)) {
@@ -1605,19 +1609,21 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_get_nbi(
     } else {
         nvshmemi_rma_nbi<SCOPE, NVSHMEMI_OP_GET, REGION_OPERATION>(
             (void *)source, (void *)dest, nelems * sizeof(T), pe, qp_index);
+#if LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT)
         nvshmemi_threadgroup_sync<SCOPE>();
         return;
+#endif
     }
+#if LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT)
     void *copy_dest = dest;
     const void *copy_source = source_actual;
     size_t copy_bytes = nelems * sizeof(T);
-#if LE_HW_SW_REQUIREMENTS_MET && defined(NVSHMEM_CFT_HANDLES_SUPPORT)
     /* Opaque read/write operands prevent copy address and bounds calculations from
      * being hoisted across CFT/remote paths, reducing live ranges and register pressure.
      * The empty asm preserves values and emits no instructions; it is not a memory fence. */
     asm volatile("" : "+l"(copy_dest), "+l"(copy_source), "+l"(copy_bytes));
-#endif
     nvshmemi_memcpy_threadgroup<SCOPE>(copy_dest, copy_source, copy_bytes);
+#endif
     nvshmemi_threadgroup_sync<SCOPE>();
 }
 
