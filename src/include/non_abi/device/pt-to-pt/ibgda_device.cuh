@@ -1942,19 +1942,19 @@ ibgda_get_amo_qp(int pe, uint64_t remote_addr, bool *out_shared_among_ctas,
     uint64_t target = (static_cast<uint64_t>(static_cast<uint32_t>(pe)) << 32) ^ remote_offset;
     uint64_t hash = ibgda_mix_amo_target(target);
 
+    uint32_t stable_dev_idx = hash % state->num_devices_initialized;
     if (ibgda_is_rc_enabled()) {
         uint32_t num_default_qps = state->num_default_rc_per_pe * state->num_devices_initialized;
         uint32_t qp_id = hash % num_default_qps;
-        if (pe == nvshmemi_device_state_d.mype) {
-            // Use a DCI on the same responder NIC selected by remote RC AMOs.
-            return ibgda_get_dci(pe, out_shared_among_ctas, qp_id / state->num_default_rc_per_pe);
+        if (pe != nvshmemi_device_state_d.mype) {
+            uint32_t qp_idx = qp_id * nvshmemi_device_state_d.npes + pe;
+            *out_shared_among_ctas = true;
+            return &state->globalmem.rcs[qp_idx];
         }
-        uint32_t qp_idx = qp_id * nvshmemi_device_state_d.npes + pe;
-        *out_shared_among_ctas = true;
-        return &state->globalmem.rcs[qp_idx];
+        // Use a DCI on the same responder NIC selected by remote RC AMOs.
+        stable_dev_idx = qp_id / state->num_default_rc_per_pe;
     }
-
-    return ibgda_get_dci(pe, out_shared_among_ctas, hash % state->num_devices_initialized);
+    return ibgda_get_dci(pe, out_shared_among_ctas, stable_dev_idx);
 }
 
 __device__ NVSHMEMI_STATIC NVSHMEMI_DEVICE_ALWAYS_INLINE void ibgda_get_lkey(
