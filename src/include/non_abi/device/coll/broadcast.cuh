@@ -374,13 +374,6 @@ template <typename T, threadgroup_t SCOPE>
 __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_bcast_hierarchical_threadgroup(
     nvshmem_team_t team, T *dest, const T *source, size_t nelems, int PE_root) {
     nvshmemi_team_t *teami = nvshmemi_device_state_d.team_pool[team];
-    if (!nvshmemi_team_has_hierarchical_subteams(teami)) {
-        nvshmemi_bcast_tree_threadgroup<T, SCOPE>(
-            team, dest, source, nelems, PE_root,
-            nvshmemi_device_state_d.gpu_coll_env_params_var.bcast_tree_kval);
-        return;
-    }
-
     if (teami->is_team_same_mype_node) {
         nvshmemi_bcast_internode_tree_threadgroup<T, SCOPE>(
             team, dest, source, nelems, PE_root,
