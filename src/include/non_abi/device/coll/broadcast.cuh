@@ -370,6 +370,7 @@ __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE bool nvshmemi_team_has_hierarchical_sub
             teami->team_same_mype_node != NVSHMEM_TEAM_INVALID);
 }
 
+// Callers must validate hierarchical subteams before selecting this algorithm.
 template <typename T, threadgroup_t SCOPE>
 __device__ NVSHMEMI_DEVICE_ALWAYS_INLINE void nvshmemi_bcast_hierarchical_threadgroup(
     nvshmem_team_t team, T *dest, const T *source, size_t nelems, int PE_root) {
