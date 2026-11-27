@@ -1148,6 +1148,8 @@ __device__ int nvshmemi_memcpy_tma_global_global_block(
      * 0,1 for ready_bar[0,1] and slots 2,3 for done_bar[0,1].  Data tiles
      * occupy the remainder, split in half. */
     constexpr size_t kReserve = (size_t)NVSHMEMI_SMEM_DATA_REGION_OFFSET;
+    constexpr int kCopyBarrierCount = 4;  // two ready and two done barriers
+
     if (smem_size <= kReserve) {
         return -1;
     }
@@ -1174,7 +1176,7 @@ __device__ int nvshmemi_memcpy_tma_global_global_block(
     /* Init all 4 barriers once.  Fence so async proxy sees init before any
      * cp.async.bulk arrives. */
     if (is_load) {
-        for (int slot = 0; slot < 4; slot++) {
+        for (int slot = 0; slot < kCopyBarrierCount; slot++) {
             nvshmemi_tma_mbarrier_init(nvshmemi_tma_barrier_slot(base, slot));
         }
         nvshmemi_tma_fence_proxy_async_shared_cta();
@@ -1254,7 +1256,9 @@ __device__ int nvshmemi_memcpy_tma_global_global_block(
     /* Retire both ready/done pairs before a later call reinitializes them.
      * All producer and consumer accesses have finished at the CTA barrier. */
     if (is_load) {
-        for (int slot = 0; slot < 4; slot++) {
+        /* Keep cold cleanup rolled to avoid regressing small P2P copies. */
+#pragma unroll 1
+        for (int slot = 0; slot < kCopyBarrierCount; slot++) {
             __mbarrier_inval(
                 reinterpret_cast<__mbarrier_t *>(nvshmemi_tma_barrier_slot(base, slot)));
         }
