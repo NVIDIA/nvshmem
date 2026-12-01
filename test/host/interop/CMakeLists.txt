@@ -3,9 +3,13 @@ add_library(simplelib2 SHARED simplelib2.cu)
 add_executable(app app.cu)
 add_executable(app_multi_init app_multi_init.cu)
 
-set_target_properties(simplelib1 simplelib2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
 set_target_properties(app simplelib1 simplelib2 PROPERTIES INSTALL_RPATH "$ORIGIN/../../../../lib" BUILD_WITH_INSTALL_RPATH TRUE)
+
+if(SubBuild)
+  set_property(TARGET app_multi_init APPEND PROPERTY
+    INSTALL_RPATH "$ORIGIN/../../../../lib")
+endif()
+
 target_link_options(simplelib1 PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/simplelib1.sym")
 target_link_options(simplelib2 PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/simplelib2.sym")
 
