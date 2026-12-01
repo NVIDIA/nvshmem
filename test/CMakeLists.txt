@@ -17,6 +17,10 @@ endif()
 
 get_directory_property(SubBuild PARENT_DIRECTORY)
 
+if(SubBuild)
+  set(NVSHMEM_TEST_INSTALL_PREFIX "${NVSHMEM_TEST_RELEASE_PREFIX}")
+endif()
+
 if(NOT SubBuild)
   if (DEFINED ENV{CUDA_HOME})
     set(CUDA_HOME_DEFAULT $ENV{CUDA_HOME})
@@ -191,9 +195,8 @@ macro(nvshmem_add_test_prefix SOURCE PREFIX LINK_DEVICE)
   -Wno-missing-field-initializers>
   )
 
-  install(TARGETS ${NAME} RUNTIME DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/${DIR}")
-  if (NVSHMEM_TEST_RELEASE_PREFIX)
-    install(TARGETS ${NAME} RUNTIME DESTINATION "${NVSHMEM_TEST_RELEASE_PREFIX}/${DIR}")
+  if(NOT "${NVSHMEM_TEST_INSTALL_PREFIX}" STREQUAL "")
+    install(TARGETS ${NAME} RUNTIME DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/${DIR}")
   endif()
 endmacro()
 
@@ -227,20 +230,15 @@ macro(nvshmem_add_ltoir_cubin_test_prefix SOURCE PREFIX)
     INCLUDE_OPTIONS ${INCLUDE_DIRECTORIES}
     DEPENDS ${LTOIR_EXTRA_DEPENDS})
 
-  install(
-    FILES ${CMAKE_CURRENT_BINARY_DIR}/${CUBIN_NAME}
-    DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/${DIR}"
-    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-                GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
-  )
-
-  if (NVSHMEM_TEST_RELEASE_PREFIX)
+  if(NOT "${NVSHMEM_TEST_INSTALL_PREFIX}" STREQUAL "")
     install(
-            FILES ${CMAKE_CURRENT_BINARY_DIR}/${CUBIN_NAME}
-            DESTINATION "${NVSHMEM_TEST_RELEASE_PREFIX}/${DIR}"
-            PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-                        GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+      FILES ${CMAKE_CURRENT_BINARY_DIR}/${CUBIN_NAME}
+      DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/${DIR}"
+      PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
+                  GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
+    )
   endif()
+
   endif()
 endmacro()
 
@@ -292,20 +290,15 @@ function(nvshmem_add_cubin_test_prefix SOURCE PREFIX)
 
   add_custom_target(${NAME_}_cubin ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/${CUBIN_NAME})
 
-  install(
-    FILES ${CMAKE_CURRENT_BINARY_DIR}/${CUBIN_NAME}
-    DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/${DIR}"
-    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-                GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
-  )
-
-  if (NVSHMEM_TEST_RELEASE_PREFIX)
+  if(NOT "${NVSHMEM_TEST_INSTALL_PREFIX}" STREQUAL "")
     install(
-            FILES ${CMAKE_CURRENT_BINARY_DIR}/${CUBIN_NAME}
-            DESTINATION "${NVSHMEM_TEST_RELEASE_PREFIX}/${DIR}"
-            PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-                        GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+      FILES ${CMAKE_CURRENT_BINARY_DIR}/${CUBIN_NAME}
+      DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/${DIR}"
+      PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
+                  GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
+    )
   endif()
+
 endfunction()
 
 set(FATBIN_DEFS_LIST)
@@ -339,10 +332,9 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem.f
                    DEPENDS nvshmem_test_helper
                    COMMAND_EXPAND_LISTS)
 endif()
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem.fatbin
-        DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/host/init")
-if (NVSHMEM_TEST_RELEASE_PREFIX)
-  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem.fatbin DESTINATION "${NVSHMEM_TEST_RELEASE_PREFIX}/host/init")
+if(NOT "${NVSHMEM_TEST_INSTALL_PREFIX}" STREQUAL "")
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem.fatbin
+          DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/host/init")
 endif()
 add_custom_target(kernel_nvshmem_dummy ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem.fatbin)
 
@@ -362,10 +354,9 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem_n
                    -o ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem_no_rdc.fatbin
                    MAIN_DEPENDENCY ${CMAKE_CURRENT_SOURCE_DIR}/host/init/kernel_nvshmem_no_rdc.cu
                    COMMAND_EXPAND_LISTS)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem_no_rdc.fatbin
-        DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/host/init")
-if (NVSHMEM_TEST_RELEASE_PREFIX)
-  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem_no_rdc.fatbin DESTINATION "${NVSHMEM_TEST_RELEASE_PREFIX}/host/init")
+if(NOT "${NVSHMEM_TEST_INSTALL_PREFIX}" STREQUAL "")
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem_no_rdc.fatbin
+          DESTINATION "${NVSHMEM_TEST_INSTALL_PREFIX}/host/init")
 endif()
 add_custom_target(kernel_nvshmem_no_rdc_dummy ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/host/init/kernel_nvshmem_no_rdc.fatbin)
 
