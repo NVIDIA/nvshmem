@@ -9,7 +9,7 @@
 - Added CUDA 13.5 host-side CFT RMA and signaling, including stream-ordered completion.
 - Added an opt-in transport-policy API preview for device RMA, signaling, ordering, and capability queries, with Pointer/SM, Pointer/TMA, CFT/TMA, and Auto/Network routes.
 - Added an experimental staged RDMA transport for systems without GPUDirect RDMA, with configurable copy policy and host- or GPU-memory bounce buffers.
-- Added GPUNetIO GDAKI CPU Free Flow support.
+- Added GDAKI CPU Free Flow support for the GPUNetIO transport, selectable via `NVSHMEM_GPUNETIO_NIC_HANDLER=cpu_free_flow`, to reduce GPU-side synchronization overhead, which can improve latency and throughput for small-message communication.
 - Added support for user-buffer mappings smaller than the underlying mapping granularity.
 - Added a cuTile TileLib and NVSHMEM4Py Python API for calling NVSHMEM device operations from cuTile kernels, with automatic device-LTOIR linkage.
 - Added support for unequal PE counts per node and unequal GPU-sharing groups.
