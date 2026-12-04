@@ -845,6 +845,7 @@ struct nvshmemt_libfabric_state_t {
     nvshmemt_libfabric_signal_state_t host_signal_state;
     nvshmemt_libfabric_signal_state_t proxy_signal_state;
     bool signal_set_as_write = false;
+    uint64_t signal_write_flags = FI_INJECT | FI_FENCE | FI_DELIVERY_COMPLETE;
 
     /* Max ops per progress iteration */
     int proxy_request_batch_max = 0;

@@ -2220,13 +2220,13 @@ static int nvshmemt_libfabric_rma(struct nvshmem_transport *tcurr, int pe, rma_v
                                                 nullptr);
 }
 
-static int nvshmemt_libfabric_put_signal_fenced(struct nvshmem_transport *transport, int pe,
-                                                rma_verb_t write_verb,
-                                                std::vector<rma_memdesc_t> &write_remote,
-                                                std::vector<rma_memdesc_t> &write_local,
-                                                std::vector<rma_bytesdesc_t> &write_bytesdesc,
-                                                amo_verb_t sig_verb, amo_memdesc_t *sig_target,
-                                                amo_bytesdesc_t sig_bytesdesc, int qp_index) {
+static int nvshmemt_libfabric_put_signal(struct nvshmem_transport *transport, int pe,
+                                         rma_verb_t write_verb,
+                                         std::vector<rma_memdesc_t> &write_remote,
+                                         std::vector<rma_memdesc_t> &write_local,
+                                         std::vector<rma_bytesdesc_t> &write_bytesdesc,
+                                         amo_verb_t sig_verb, amo_memdesc_t *sig_target,
+                                         amo_bytesdesc_t sig_bytesdesc, int qp_index) {
     nvshmemt_libfabric_state_t *state = get_libfabric_state(transport);
     enum fi_op op;
     switch (sig_verb.desc) {
@@ -2287,7 +2287,7 @@ static int nvshmemt_libfabric_put_signal_fenced(struct nvshmem_transport *transp
         write.rma_iov = &target;
         write.rma_iov_count = 1;
         do {
-            status = fi_writemsg(ep.endpoint, &write, FI_INJECT | FI_FENCE | FI_DELIVERY_COMPLETE);
+            status = fi_writemsg(ep.endpoint, &write, state->signal_write_flags);
         } while (try_again(transport, &status, &num_retries,
                            NVSHMEMT_LIBFABRIC_TRY_AGAIN_CALL_SITE_RMA_IMPL_OP_P_NON_EFA, qp_index,
                            progress_type::All));
@@ -3988,12 +3988,22 @@ int nvshmemt_init(nvshmem_transport_t *t, struct nvshmemi_cuda_fn_table *table, 
         if (strcmp(policy, "quiet") == 0) {
             transport->host_ops.put_signal = nvshmemt_put_signal;
         } else {
-            NVSHMEMI_CHECK_ERROR_JMP(strcmp(policy, "atomic") != 0 && strcmp(policy, "set") != 0,
+            NVSHMEMI_CHECK_ERROR_JMP(strcmp(policy, "atomic") != 0 && strcmp(policy, "set") != 0 &&
+                                         strcmp(policy, "fast") != 0,
                                      status, NVSHMEMX_ERROR_INVALID_VALUE, out,
                                      "NVSHMEM_LIBFABRIC_SIGNAL_FENCE_POLICY must be quiet, atomic, "
-                                     "or set.\n");
-            libfabric_state->signal_set_as_write = strcmp(policy, "set") == 0;
-            transport->host_ops.put_signal = nvshmemt_libfabric_put_signal_fenced;
+                                     "set, or fast.\n");
+            const bool fast = strcmp(policy, "fast") == 0;
+            libfabric_state->signal_set_as_write = fast || strcmp(policy, "set") == 0;
+            libfabric_state->signal_write_flags =
+                FI_INJECT | FI_DELIVERY_COMPLETE | (fast ? 0 : FI_FENCE);
+            if (fast) {
+                NVSHMEMI_WARN_PRINT(
+                    "NVSHMEM_LIBFABRIC_SIGNAL_FENCE_POLICY=fast is unsafe: SET signals may "
+                    "arrive before their payloads and are not guaranteed atomic with "
+                    "overlapping atomic updates.\n");
+            }
+            transport->host_ops.put_signal = nvshmemt_libfabric_put_signal;
         }
     } else {
         transport->host_ops.put_signal = nvshmemt_put_signal;
