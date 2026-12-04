@@ -159,6 +159,12 @@ NVSHMEMI_ENV_DEF(LIBFABRIC_ENABLE_DMABUF, bool, false, NVSHMEMI_ENV_CAT_TRANSPOR
                  "By default, use ordinary CUDA memory registration.")
 NVSHMEMI_ENV_DEF(LIBFABRIC_MAX_NIC_PER_PE, int, 16, NVSHMEMI_ENV_CAT_TRANSPORT,
                  "Set the maximum number of NICs per PE for use in the libfabric provider.")
+NVSHMEMI_ENV_DEF(LIBFABRIC_SIGNAL_FENCE_POLICY, string, "atomic", NVSHMEMI_ENV_CAT_TRANSPORT,
+                 "CXI put-with-signal policy: quiet completes the payload before the signal, "
+                 "atomic uses a fenced atomic signal (default), and set uses a fenced RMA "
+                 "write for SET signals. The set policy is unsafe with concurrent atomic "
+                 "updates to the same signal word; use only when the application excludes "
+                 "such overlap. ADD signals remain atomic under every policy.")
 
 NVSHMEMI_ENV_DEF(LIBFABRIC_PROXY_REQUEST_BATCH_MAX, int, 32, NVSHMEMI_ENV_CAT_TRANSPORT,
                  "Maximum number of requests that the libfabric transport processes per queue "

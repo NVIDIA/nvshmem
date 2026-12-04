@@ -2220,6 +2220,105 @@ static int nvshmemt_libfabric_rma(struct nvshmem_transport *tcurr, int pe, rma_v
                                                 nullptr);
 }
 
+static int nvshmemt_libfabric_put_signal_fenced(struct nvshmem_transport *transport, int pe,
+                                                rma_verb_t write_verb,
+                                                std::vector<rma_memdesc_t> &write_remote,
+                                                std::vector<rma_memdesc_t> &write_local,
+                                                std::vector<rma_bytesdesc_t> &write_bytesdesc,
+                                                amo_verb_t sig_verb, amo_memdesc_t *sig_target,
+                                                amo_bytesdesc_t sig_bytesdesc, int qp_index) {
+    nvshmemt_libfabric_state_t *state = get_libfabric_state(transport);
+    enum fi_op op;
+    switch (sig_verb.desc) {
+        case NVSHMEMI_AMO_SIGNAL:
+        case NVSHMEMI_AMO_SIGNAL_SET:
+        case NVSHMEMI_AMO_SET:
+            op = FI_ATOMIC_WRITE;
+            break;
+        case NVSHMEMI_AMO_SIGNAL_ADD:
+        case NVSHMEMI_AMO_ADD:
+            op = FI_SUM;
+            break;
+        default:
+            return NVSHMEMX_ERROR_INVALID_VALUE;
+    }
+    if (sig_bytesdesc.elembytes != sizeof(uint64_t)) {
+        return NVSHMEMX_ERROR_INVALID_VALUE;
+    }
+    assert(write_remote.size() == write_local.size() &&
+           write_local.size() == write_bytesdesc.size());
+
+    // Keep deferred FI_MORE writes and their flushing signal on the same endpoint.
+    int slot = (qp_index == NVSHMEMX_QP_HOST) ? 0 : 1;
+    int ep_idx = state->pending_batch_ep[slot] >= 0 ? state->pending_batch_ep[slot]
+                                                    : get_next_ep(state, qp_index);
+    nvshmemt_libfabric_endpoint_t &ep = *state->eps[ep_idx];
+    host_ep_submit_guard host_guard(state, ep);
+    for (size_t i = 0; i < write_remote.size(); i++) {
+        int status = nvshmemt_libfabric_rma_impl(transport, pe, write_verb, &write_remote[i],
+                                                 &write_local[i], write_bytesdesc[i], qp_index,
+                                                 nullptr, nullptr, ep);
+        if (status) {
+            return status;
+        }
+    }
+
+    auto *remote_handle =
+        &reinterpret_cast<nvshmemt_libfabric_mem_handle_t *>(sig_target->remote_memdesc.handle)
+             ->hdls[ep.domain_index];
+    uint64_t remote_addr =
+        (state->prov_infos[ep.domain_index]->domain_attr->mr_mode & FI_MR_VIRT_ADDR)
+            ? reinterpret_cast<uintptr_t>(sig_target->remote_memdesc.ptr)
+            : static_cast<uintptr_t>(sig_target->remote_memdesc.offset);
+    fi_addr_t peer_addr = pe * state->eps.size() + ep.ep_index;
+
+    uint64_t num_retries = 0;
+    int status;
+    if (state->signal_set_as_write && op == FI_ATOMIC_WRITE) {
+        struct iovec value = {&sig_target->val, sizeof(uint64_t)};
+        struct fi_rma_iov target = {};
+        target.addr = remote_addr;
+        target.len = sizeof(uint64_t);
+        target.key = remote_handle->key;
+        struct fi_msg_rma write = {};
+        write.msg_iov = &value;
+        write.iov_count = 1;
+        write.addr = peer_addr;
+        write.rma_iov = &target;
+        write.rma_iov_count = 1;
+        do {
+            status = fi_writemsg(ep.endpoint, &write, FI_INJECT | FI_FENCE | FI_DELIVERY_COMPLETE);
+        } while (try_again(transport, &status, &num_retries,
+                           NVSHMEMT_LIBFABRIC_TRY_AGAIN_CALL_SITE_RMA_IMPL_OP_P_NON_EFA, qp_index,
+                           progress_type::All));
+    } else {
+        struct fi_ioc local_iov = {&sig_target->val, 1};
+        struct fi_rma_ioc remote_iov = {};
+        remote_iov.addr = remote_addr;
+        remote_iov.count = 1;
+        remote_iov.key = remote_handle->key;
+        struct fi_msg_atomic message = {};
+        message.msg_iov = &local_iov;
+        message.iov_count = 1;
+        message.addr = peer_addr;
+        message.rma_iov = &remote_iov;
+        message.rma_iov_count = 1;
+        message.datatype = FI_UINT64;
+        message.op = op;
+        do {
+            status =
+                fi_atomicmsg(ep.endpoint, &message, FI_INJECT | FI_FENCE | FI_DELIVERY_COMPLETE);
+        } while (try_again(transport, &status, &num_retries,
+                           NVSHMEMT_LIBFABRIC_TRY_AGAIN_CALL_SITE_AMO_ATOMICMSG, qp_index,
+                           progress_type::All));
+    }
+    state->pending_batch_ep[slot] = -1;
+    if (status == 0) {
+        ep.submitted_ops++;
+    }
+    return status;
+}
+
 static int nvshmemt_libfabric_gdr_signal(struct nvshmem_transport *transport, int pe,
                                          void *curetptr, amo_verb_t verb, amo_memdesc_t *remote,
                                          amo_bytesdesc_t bytesdesc, int qp_index,
@@ -3604,7 +3703,6 @@ static int nvshmemi_libfabric_init_state(nvshmem_transport_t t, nvshmemt_libfabr
         hints->caps |= FI_ATOMIC;
         hints->domain_attr->mr_mode |= FI_MR_VIRT_ADDR;
     } else if (state->provider == NVSHMEMT_LIBFABRIC_PROVIDER_SLINGSHOT) {
-        /* TODO: Use FI_FENCE to optimize put_with_signal */
         hints->caps |= FI_FENCE | FI_ATOMIC;
         hints->domain_attr->mr_mode |= FI_MR_ENDPOINT;
     } else if (state->provider == NVSHMEMT_LIBFABRIC_PROVIDER_EFA) {
@@ -3885,6 +3983,18 @@ int nvshmemt_init(nvshmem_transport_t *t, struct nvshmemi_cuda_fn_table *table, 
 
     if (libfabric_state->provider == NVSHMEMT_LIBFABRIC_PROVIDER_EFA) {
         transport->host_ops.put_signal = nvshmemt_libfabric_put_signal_unordered;
+    } else if (libfabric_state->provider == NVSHMEMT_LIBFABRIC_PROVIDER_SLINGSHOT) {
+        const char *policy = options.LIBFABRIC_SIGNAL_FENCE_POLICY;
+        if (strcmp(policy, "quiet") == 0) {
+            transport->host_ops.put_signal = nvshmemt_put_signal;
+        } else {
+            NVSHMEMI_CHECK_ERROR_JMP(strcmp(policy, "atomic") != 0 && strcmp(policy, "set") != 0,
+                                     status, NVSHMEMX_ERROR_INVALID_VALUE, out,
+                                     "NVSHMEM_LIBFABRIC_SIGNAL_FENCE_POLICY must be quiet, atomic, "
+                                     "or set.\n");
+            libfabric_state->signal_set_as_write = strcmp(policy, "set") == 0;
+            transport->host_ops.put_signal = nvshmemt_libfabric_put_signal_fenced;
+        }
     } else {
         transport->host_ops.put_signal = nvshmemt_put_signal;
     }
