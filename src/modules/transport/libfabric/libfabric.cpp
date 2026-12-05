@@ -2253,13 +2253,15 @@ static int nvshmemt_libfabric_put_signal(struct nvshmem_transport *transport, in
     int ep_idx = state->pending_batch_ep[slot] >= 0 ? state->pending_batch_ep[slot]
                                                     : get_next_ep(state, qp_index);
     nvshmemt_libfabric_endpoint_t &ep = *state->eps[ep_idx];
-    host_ep_submit_guard host_guard(state, ep);
-    for (size_t i = 0; i < write_remote.size(); i++) {
-        int status = nvshmemt_libfabric_rma_impl(transport, pe, write_verb, &write_remote[i],
-                                                 &write_local[i], write_bytesdesc[i], qp_index,
-                                                 nullptr, nullptr, ep);
-        if (status) {
-            return status;
+    {
+        host_ep_submit_guard host_guard(state, ep);
+        for (size_t i = 0; i < write_remote.size(); i++) {
+            int status = nvshmemt_libfabric_rma_impl(transport, pe, write_verb, &write_remote[i],
+                                                     &write_local[i], write_bytesdesc[i], qp_index,
+                                                     nullptr, nullptr, ep);
+            if (status) {
+                return status;
+            }
         }
     }
 
@@ -2272,6 +2274,7 @@ static int nvshmemt_libfabric_put_signal(struct nvshmem_transport *transport, in
             : static_cast<uintptr_t>(sig_target->remote_memdesc.offset);
     fi_addr_t peer_addr = pe * state->eps.size() + ep.ep_index;
 
+    host_ep_submit_guard host_guard(state, ep);
     uint64_t num_retries = 0;
     int status;
     if (state->signal_set_as_write && op == FI_ATOMIC_WRITE) {
@@ -2287,7 +2290,7 @@ static int nvshmemt_libfabric_put_signal(struct nvshmem_transport *transport, in
         write.rma_iov = &target;
         write.rma_iov_count = 1;
         do {
-            status = fi_writemsg(ep.endpoint, &write, state->signal_write_flags);
+            status = fi_writemsg(ep.endpoint, &write, state->signal_flags);
         } while (try_again(transport, &status, &num_retries,
                            NVSHMEMT_LIBFABRIC_TRY_AGAIN_CALL_SITE_RMA_IMPL_OP_P_NON_EFA, qp_index,
                            progress_type::All));
@@ -2305,9 +2308,12 @@ static int nvshmemt_libfabric_put_signal(struct nvshmem_transport *transport, in
         message.rma_iov_count = 1;
         message.datatype = FI_UINT64;
         message.op = op;
+        uint64_t flags = state->signal_flags;
+        if (op == FI_SUM) {
+            flags |= FI_FENCE;
+        }
         do {
-            status =
-                fi_atomicmsg(ep.endpoint, &message, FI_INJECT | FI_FENCE | FI_DELIVERY_COMPLETE);
+            status = fi_atomicmsg(ep.endpoint, &message, flags);
         } while (try_again(transport, &status, &num_retries,
                            NVSHMEMT_LIBFABRIC_TRY_AGAIN_CALL_SITE_AMO_ATOMICMSG, qp_index,
                            progress_type::All));
@@ -3994,14 +4000,13 @@ int nvshmemt_init(nvshmem_transport_t *t, struct nvshmemi_cuda_fn_table *table, 
                                      "NVSHMEM_LIBFABRIC_SIGNAL_FENCE_POLICY must be quiet, atomic, "
                                      "set, or fast.\n");
             const bool fast = strcmp(policy, "fast") == 0;
-            libfabric_state->signal_set_as_write = fast || strcmp(policy, "set") == 0;
-            libfabric_state->signal_write_flags =
+            libfabric_state->signal_set_as_write = strcmp(policy, "set") == 0;
+            libfabric_state->signal_flags =
                 FI_INJECT | FI_DELIVERY_COMPLETE | (fast ? 0 : FI_FENCE);
             if (fast) {
                 NVSHMEMI_WARN_PRINT(
                     "NVSHMEM_LIBFABRIC_SIGNAL_FENCE_POLICY=fast is unsafe: SET signals may "
-                    "arrive before their payloads and are not guaranteed atomic with "
-                    "overlapping atomic updates.\n");
+                    "arrive before their payloads.\n");
             }
             transport->host_ops.put_signal = nvshmemt_libfabric_put_signal;
         }

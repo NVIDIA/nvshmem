@@ -162,9 +162,9 @@ NVSHMEMI_ENV_DEF(LIBFABRIC_MAX_NIC_PER_PE, int, 16, NVSHMEMI_ENV_CAT_TRANSPORT,
 NVSHMEMI_ENV_DEF(LIBFABRIC_SIGNAL_FENCE_POLICY, string, "atomic", NVSHMEMI_ENV_CAT_TRANSPORT,
                  "CXI put-with-signal policy: quiet completes the payload before the signal, "
                  "atomic uses a fenced atomic signal (default), set uses a fenced RMA write "
-                 "for SET signals, and fast uses an unfenced RMA write for SET signals. "
-                 "The set and fast policies are unsafe with concurrent atomic updates to "
-                 "the same signal word. The fast policy also allows the SET signal to "
+                 "for SET signals, and fast uses an unfenced atomic SET signal. "
+                 "The set policy is unsafe with concurrent atomic updates to the same "
+                 "signal word. The fast policy allows the SET signal to "
                  "arrive before its payload. ADD signals remain fenced atomics under atomic, "
                  "set, and fast.")
 
