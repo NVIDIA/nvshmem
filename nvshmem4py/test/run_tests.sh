@@ -273,7 +273,26 @@ TORCH_CUDA_FLAVOR="${TORCH_CUDA_FLAVOR:-cu${CUDA_MAJOR}${CUDA_MINOR}}"
 TORCH_INDEX_URL="${TORCH_INDEX_URL:-https://download.pytorch.org/whl/${TORCH_CUDA_FLAVOR}}"
 TORCH_SPEC="${TORCH_SPEC:-torch==2.8.0}"
 ts_run "pip install torch" pip install --index-url "$TORCH_INDEX_URL" --extra-index-url https://pypi.org/simple "$TORCH_SPEC"
-ts_run "pip install nvidia-cuda-nvcc" pip install "nvidia-cuda-nvcc-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}"
+if [ "$CUDA_MAJOR" -ge 13 ]; then
+    # From CUDA 13 on, the component wheels have no -cuXX suffix, and
+    # nvidia-cuda-cccl is not versioned by CUDA release.  Let the cuda-toolkit
+    # metapackage select the matching component versions.
+    CUDA_NVCC_SPECS=("cuda-toolkit[nvcc]==${CUDA_PKG_VERSION_SPEC}")
+    CUDA_COMPONENT_SPECS=(
+        "cuda-toolkit[cudart,nvrtc,nvcc,cccl]==${CUDA_PKG_VERSION_SPEC}"
+        "nvidia-nvjitlink==${CUDA_PKG_VERSION_SPEC}"  # not pinned by the metapackage
+    )
+else
+    CUDA_NVCC_SPECS=("nvidia-cuda-nvcc-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}")
+    CUDA_COMPONENT_SPECS=(
+        "nvidia-cuda-runtime-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}"
+        "nvidia-cuda-nvrtc-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}"
+        "nvidia-cuda-nvcc-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}"
+        "nvidia-cuda-cccl-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}"
+        "nvidia-nvjitlink-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}"
+    )
+fi
+ts_run "pip install nvidia-cuda-nvcc" pip install "${CUDA_NVCC_SPECS[@]}"
 ts_run "pip install pytest+pytest-mpi" pip install pytest pytest-mpi
 CUTLASS_DSL_SPEC="nvidia-cutlass-dsl>=4.8.0,<5.0"
 if [ "$CUDA_MAJOR" = "13" ]; then
@@ -287,12 +306,7 @@ ts_run "pip install yapf" pip install yapf
 # fails in the Numba/CuTe JIT path.  Force the versioned CUDA package family
 # back to the selected CUDA minor after PyTorch is installed.
 pip uninstall -y nvidia-nvjitlink 2>/dev/null || true
-ts_run "pip force-reinstall CUDA component pins" pip install --force-reinstall \
-    "nvidia-cuda-runtime-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}" \
-    "nvidia-cuda-nvrtc-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}" \
-    "nvidia-cuda-nvcc-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}" \
-    "nvidia-cuda-cccl-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}" \
-    "nvidia-nvjitlink-cu${CUDA_MAJOR}==${CUDA_PKG_VERSION_SPEC}"
+ts_run "pip force-reinstall CUDA component pins" pip install --force-reinstall "${CUDA_COMPONENT_SPECS[@]}"
 
 [ "$EVLOG_AVAILABLE" -eq 1 ] && elog "event=setup_done; elapsed=$(( $(date +%s) - setup_start_s ))s"
 
