@@ -48,9 +48,21 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="${NVSHMEM4PY_PROJECT_DIR:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 
 # Runs as its own process, so elog() isn't inherited -- re-source.
-source "$PROJECT_DIR/docker/evlog_source_guard.sh"
+# The guard is CI tooling that is not part of the public source tree, so
+# fall back to a plain ts_run() when it is absent.
 EVLOG_AVAILABLE=0
-source_evlog_or_warn && EVLOG_AVAILABLE=1
+if [ -f "$PROJECT_DIR/docker/evlog_source_guard.sh" ]; then
+    source "$PROJECT_DIR/docker/evlog_source_guard.sh"
+    source_evlog_or_warn && EVLOG_AVAILABLE=1
+fi
+if ! declare -F ts_run >/dev/null; then
+    # ts_run LABEL CMD [ARGS...]: print LABEL, run CMD, return its exit code.
+    ts_run() {
+        echo "[$(date '+%H:%M:%S')] $1"
+        shift
+        "$@"
+    }
+fi
 
 if [ -z "$NVSHMEM_HOME" ]; then
     if [ -d "$PROJECT_DIR/build" ]; then
